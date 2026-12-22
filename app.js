@@ -1,4 +1,11 @@
+const { exec } = require('child_process');
+
 function calculate(userInput) {
   return eval(userInput);
 }
-module.exports = { calculate };
+
+function ping(userInput) {
+  exec('ping ' + userInput);
+}
+
+module.exports = { calculate, ping };
