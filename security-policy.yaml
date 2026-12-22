@@ -1,0 +1,13 @@
+hard_gate:
+  description: Block the merge
+  severity: [CRITICAL, HIGH]
+  ignore_unfixed: true
+
+soft_gate:
+  description: Warn and upload a report only
+  severity: [MEDIUM, LOW]
+
+exceptions:
+  - cve: CVE-2020-8203
+    expires: 2027-01-21
+    reason: Temporary accepted risk for the assignment, review before expiry

@@ -29,18 +29,6 @@ jobs:
         with:
           config: p/security-audit
 
-  sca:
-    name: Trivy SCA
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          severity: CRITICAL,HIGH
-          exit-code: '1'
-
   iac:
     name: Checkov IaC
     runs-on: ubuntu-latest
@@ -49,3 +37,69 @@ jobs:
       - uses: bridgecrewio/checkov-action@v12
         with:
           directory: terraform/
+
+  sca-hard-gate:
+    name: Trivy Hard Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read policy
+        id: policy
+        run: |
+          echo "severity=$(yq '.hard_gate.severity | join(",")' security-policy.yaml)" >> "$GITHUB_OUTPUT"
+          echo "unfixed=$(yq '.hard_gate.ignore_unfixed' security-policy.yaml)" >> "$GITHUB_OUTPUT"
+          yq '{"vulnerabilities": [.exceptions[] | {"id": .cve, "expired_at": .expires, "statement": .reason}]}' security-policy.yaml > .trivyignore.yaml
+      - uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_IGNOREFILE: .trivyignore.yaml
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: ${{ steps.policy.outputs.severity }}
+          ignore-unfixed: ${{ steps.policy.outputs.unfixed }}
+          exit-code: '1'
+
+  sca-soft-gate:
+    name: Trivy Soft Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read policy
+        id: policy
+        run: echo "severity=$(yq '.soft_gate.severity | join(",")' security-policy.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: ${{ steps.policy.outputs.severity }}
+          exit-code: '0'
+          format: table
+          output: trivy-soft-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-soft-report
+          path: trivy-soft-report.txt
+
+  build:
+    name: Build
+    needs: [secret-scan, sast, sca-hard-gate, iac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+
+  dast-scan:
+    name: OWASP ZAP DAST
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: 'https://example.com'
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-scan-report
